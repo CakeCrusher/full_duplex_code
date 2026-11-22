@@ -10,6 +10,7 @@ import { Harness, type HarnessOptions } from '../src/core/bridge.ts';
 import { claude } from '../src/adapters/claude/index.ts';
 import { codex } from '../src/adapters/codex/index.ts';
 import { pi } from '../src/adapters/pi/index.ts';
+import { hermes } from '../src/adapters/hermes/index.ts';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
 try { process.loadEnvFile(path.join(root, '.env')); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
@@ -209,3 +210,30 @@ export async function startPiTestHarness(label: string, { args = [], cwd, sessio
   } };
 }
 
+
+// Real Hermes in a terminal, followed on its gateway. The hermes on the PATH runs, with the Hermes home of the
+// environment (HERMES_HOME: use one apart from the operator's own, with a model configured). Commands run without
+// approval prompts (--yolo): nobody is at this terminal.
+export async function startHermesTestHarness(label: string, { args = [], cwd }: { args?: string[]; cwd?: string } = {}) {
+  const runDir = path.join(root, '.runs', `${label}-${Date.now()}`);
+  if (!cwd) { cwd = path.join(runDir, 'workspace'); fs.mkdirSync(cwd, { recursive: true }); spawnSync('git', ['init', '--quiet'], { cwd }); }
+  const harness = await new Harness({ agent: hermes, root, runDir, cwd, apiKey: process.env.OPENAI_API_KEY!, agentArgs: ['--yolo', ...args] }).start();
+  const launch = harness.agentLaunch!;
+  const env: Record<string, string> = { ...process.env as Record<string, string>, ...launch.env, TERM: 'xterm-256color' }; delete env.OPENAI_API_KEY;
+  const helper = path.join(root, 'node_modules/node-pty/prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper');
+  if (fs.existsSync(helper)) fs.chmodSync(helper, fs.statSync(helper).mode | 0o111);
+  const terminal = pty.spawn(launch.command, launch.args, { name: 'xterm-256color', cols: 140, rows: 45, cwd, env });
+  // As the launcher does once it has started the agent's command.
+  harness.adapter.started?.();
+  let exited = false;
+  terminal.onData(data => fs.appendFileSync(path.join(runDir, 'terminal.log'), data));
+  terminal.onExit(() => { exited = true; });
+  console.log('Run:', runDir);
+  try { await until(() => harness.agentReady && harness.observer.state !== 'starting', { label: "Hermes's session followed on its gateway", timeout: 90000 }); }
+  catch (error) { terminal.kill(); await harness.close(); throw error; }
+  return { harness, terminal, runDir, cwd, isAlive: () => !exited, async close() {
+    if (!exited) { terminal.write('/quit'); await delay(400); terminal.write('\r'); await until(() => exited, { label: 'Hermes quit', timeout: 15000 }).catch(() => {}); }
+    if (!exited) terminal.kill('SIGTERM');
+    await harness.close(); await delay(300);
+  } };
+}

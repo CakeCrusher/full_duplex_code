@@ -178,6 +178,7 @@ async function run(agent: AgentDefinition, session: AgentArguments) {
   const { command, args, via } = agentCommand(launch.command);
   harness.log({ type: 'launcher.command', name: launch.command, command, args, via });
   child = spawn(command, [...args, ...launch.args], { cwd, env: childEnv, stdio: ['inherit', 'inherit', 'pipe'] });
+  harness.adapter.started?.();
   const errors = new ErrorTail();
   child.stderr!.on('data', (chunk: Buffer) => { process.stderr.write(chunk); errors.push(chunk); });
   // Ctrl-C belongs to the agent's terminal interaction. Exiting the agent ends the harness.

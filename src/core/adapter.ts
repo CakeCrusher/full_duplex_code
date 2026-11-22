@@ -238,6 +238,16 @@ export interface AgentAdapter extends EventEmitter {
    * `instruct` decide, as for every agent.
    */
   answer?(event: Record<string, any>): unknown;
+  /**
+   * The launcher started the agent's command in the operator's terminal. An adapter that finds the terminal's session
+   * where the agent keeps its sessions looks from here (Hermes: on its gateway).
+   */
+  started?(): void;
+  /**
+   * Whether the session can be forked at this moment, for an agent that can't always (Hermes branches a session only
+   * between turns): while it can't, words that would open a fork go to the session itself. Absent: whenever `canFork`.
+   */
+  forkable?(): boolean;
   /** Observations so far, oldest first, including any restored from a resumed session. */
   history(): readonly Observation[];
   /**

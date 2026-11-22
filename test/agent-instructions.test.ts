@@ -40,7 +40,12 @@ test('every agent gets the instructions, through its launch or its hook at every
     }
     const runDir = fs.mkdtempSync(path.join(os.tmpdir(), `fd-instructions-${agent.profile.id}-`));
     t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
-    const adapter = agent.create({ root, runDir, cwd: runDir, observation: agent.observationModes[0] ?? '', agentArgs: ['--resume'], instructions, clean: String, log: () => {} });
+    // Hermes takes them as a session is created, in a skill it preloads then and keeps for the session's life (written
+    // to its home: a temporary one here). A session it resumes has them if fdc started it; one fdc never started does not
+    // (src/adapters/README.md).
+    const atCreation = agent.profile.id === 'hermes', home = process.env.HERMES_HOME;
+    if (atCreation) { process.env.HERMES_HOME = runDir; t.after(() => { if (home === undefined) delete process.env.HERMES_HOME; else process.env.HERMES_HOME = home; }); }
+    const adapter = agent.create({ root, runDir, cwd: runDir, observation: agent.observationModes[0] ?? '', agentArgs: atCreation ? [] : ['--resume'], instructions, clean: String, log: () => {} });
     const launch = await adapter.launch({ baseUrl: 'http://127.0.0.1:1', token: 'token' });
     const handed = [...launch.args, ...Object.values(launch.env), ...Object.values(launch.files).map(file => fs.readFileSync(file, 'utf8'))].join('\n');
     assert.ok(handed.includes(JSON.stringify(instructions).slice(1, -1)) || handed.includes(instructions), `${agent.profile.id}: its launch carries them`);

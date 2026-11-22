@@ -16,7 +16,7 @@ import { root, synthesize, connectVoice, until, delay } from './test-support.ts'
 // both acted on; a spoken question about the work; exit; then the
 // session resumed with the agent's own option, and a spoken question its
 // history must answer. Spends GPT Live and the agent's own usage.
-//   npm run test:fdc -- pi        (or claude, codex, agy)
+//   npm run test:fdc -- pi        (or claude, codex, agy, hermes)
 const agent = process.argv[2];
 interface Agent { args: string[]; resume: (sessionId: string) => string[]; quit: (t: pty.IPty) => Promise<void>; /** Its shell tool, as the status names it. */ shell?: string }
 const keys = async (t: pty.IPty, ...writes: string[]) => { for (const w of writes) { t.write(w); await delay(500); } };
@@ -26,6 +26,8 @@ const AGENTS: Record<string, Agent> = {
   pi: { args: [], resume: () => ['--continue'], quit: t => keys(t, '\x04', '\x03', '\x03') },
   // The test project trusted for this session only (--settings is never saved), so the operator's own list stays as it was.
   agy: { args: ['--dangerously-skip-permissions'], resume: id => ['--conversation', id, '--dangerously-skip-permissions'], quit: t => keys(t, '/exit', '\r'), shell: 'run_command' },
+  // The hermes on the PATH, with the Hermes home of the environment (HERMES_HOME: one apart from the operator's own).
+  hermes: { args: ['--yolo'], resume: id => ['--resume', id, '--yolo'], quit: t => keys(t, '/quit', '\r'), shell: 'terminal' },
 };
 const shellUse = new RegExp(` is using ${AGENTS[agent]?.shell ?? 'bash'}$`, 'i');
 if (!Object.hasOwn(AGENTS, agent)) { console.error(`Usage: npm run test:fdc -- <${Object.keys(AGENTS).join('|')}>`); process.exit(2); }
@@ -148,7 +150,7 @@ try {
   assert.ok(pressed.at < firstIdle.at, 'the words that cannot wait arrived mid-turn, before the agent first finished');
   assert.ok(received.at <= pressed.at, 'the first request arrived before them: steered in itself, or brought in by them');
   evidence.firstRequest = task.state !== 'held' ? 'steered into the turn' : urgent.id === task.id ? 'held for the end of the turn, then taken along by words that could not wait, as one request' : 'held, and delivered when the turn ended';
-  evidence.shorterSleepUsed = run.events().some(e => e.type === 'agent.hook' && e.at > pressed.at && /sleep 5\b/.test(JSON.stringify(e.tool_input ?? '')));
+  evidence.shorterSleepUsed = run.events().some(e => e.type === 'agent.hook' && e.at > pressed.at && /sleep 5\b/.test(JSON.stringify(e.tool_input ?? e.payload?.args ?? '')));
   assert.match(fs.readFileSync(path.join(cwd, 'voice.txt'), 'utf8'), /voice/i);
   await delay(4000); await voice.quiet();
   const asked = Date.now();
