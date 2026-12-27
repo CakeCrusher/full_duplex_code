@@ -18,6 +18,9 @@ const LEVEL_CLOCK_OFF_MS = 1000;
 export function attachPage(bridge: Harness, ws: WebSocket, via: Page['via']) {
   const { pages } = bridge;
   const page = pages.add(ws, via);
+  // Network jitter near the cutoff must not switch clocks every few levels.
+  // Each forward jump would reset the half-second pause timer on Standby.
+  let useBridgeClock = false;
   pages.send(page, { type: 'page', id: page.id });
   pages.send(page, bridge.status());
   pages.send(page, { type: 'timeline_history', ...bridge.timeline.snapshot() });
@@ -100,7 +103,8 @@ export function attachPage(bridge: Harness, ws: WebSocket, via: Page['via']) {
         // the bridge's. Refused, they left the bridge deaf: on Nov 16 a page's audio clock ended 6 s behind, every level
         // was dropped as stale, and voice went on Standby mid-sentence, 15 s into each connection, with no voice able to wake it.
         const now = Date.now();
-        if (Math.abs(event.at - now) >= LEVEL_CLOCK_OFF_MS) { event.pageAt = event.at; event.at = now; }
+        useBridgeClock = Math.abs(event.at - now) >= (useBridgeClock ? LEVEL_CLOCK_OFF_MS / 2 : LEVEL_CLOCK_OFF_MS);
+        if (useBridgeClock) { event.pageAt = event.at; event.at = now; }
         bridge.log({ ...event, liveRun: bridge.live?.reservation, backlogMs: Number.isFinite(event.backlogMs) ? event.backlogMs : undefined });
         // The voice page's microphone tells the core when the operator is talking, and what the conversation is worth (Standby).
         if (page === bridge.voiceSessions.page) bridge.voiceSessions.mediator?.hear(event);

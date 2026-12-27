@@ -467,6 +467,24 @@ test("a voice session's microphone track goes on through the Standby that follow
   assert.deepEqual(gaps.map(g => [g.track, g.reason]), [['microphone', 'standby_quiet']], 'the silence of Standby is a gap the log names');
 });
 
+test('speech wakes Standby when the page clock straddles the one-second cutoff', async t => {
+  const { h, lives, published } = await harness(t, { tuning: { standbyAfterMs: WINDOW, wakeVoiceMs: 500 } });
+  const ws: any = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send() {}, close() {}, terminate() {} });
+  attachPage(h, ws, 'tunnel');
+  const page = [...h.pages.all.values()].find(p => p.ws === ws)!;
+  await h.startLive(undefined, page, 'fresh');
+  lives[0].say('operator', 'Hello', 0);
+  lives[0].startedAt = Date.now() - WINDOW - 1000;
+  h.voiceSessions.checkStandby(later(WINDOW + 500));
+  await until(() => lives[0].state === 'closed');
+  for (const offset of [1040, 960, 1040, 960, 1040, 960]) {
+    ws.emit('message', Buffer.from(JSON.stringify({ type: 'audio_level', at: Date.now() + offset,
+      durationMs: 107, inputRms: .05, rawInputRms: .05, voiced: 1, outputRms: 0, gateThreshold: .008 })), false);
+    await new Promise(resolve => setTimeout(resolve, 105));
+  }
+  assert.deepEqual(published.filter(p => p.event.type === 'voice_wake').map(p => p.event.reason), ['operator']);
+});
+
 // Nov 16: a page's audio clock had stopped with its audio device, a second or two at a time, and ended 6 s behind. The
 // bridge refused every level as stale: voice went on Standby mid-sentence, 15 s into each connection, and no voice woke it.
 test("a page whose clock is far behind is still heard: the companion speaking keeps voice on, and the operator's voice wakes Standby", async t => {
