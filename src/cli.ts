@@ -77,9 +77,10 @@ function features() {
   catch (error) { refuse((error as Error).message); }
 }
 // Settings set by hand for how agent updates reach GPT Live (src/core/tuning.ts).
-function tuningOverrides() {
-  try { return process.env.FDC_TUNING ? JSON.parse(process.env.FDC_TUNING) : undefined; }
-  catch { throw new Error('FDC_TUNING must be JSON, for example {"compactTokens":3000}.'); }
+function tuningOverrides(key: 'FDC_TUNING' | 'FDC_TUNING_DEFAULTS') {
+  const value = process.env[key];
+  try { return value ? JSON.parse(value) : undefined; }
+  catch { throw new Error(`${key} must be JSON, for example {"compactTokens":3000}.`); }
 }
 if (command === 'usage') { console.log(JSON.stringify(new UsageLedger(path.join(root, '.runs/budget.json')).summary(), null, 2)); process.exit(0); }
 if (command === 'doctor') {
@@ -127,7 +128,7 @@ async function run(agent: AgentDefinition, session: AgentArguments) {
   const sessionId = session.sessionId ?? (session.assignSession ? randomUUID() : undefined);
   const runDir = path.join(root, '.runs', `${new Date().toISOString().replaceAll(':', '-')}-${sessionId?.slice(0, 8) ?? (session.resume ? 'resumed' : agent.profile.id)}`);
   let harness: Harness;
-  try { harness = await new Harness({ agent, root, runDir, cwd, sessionId, apiKey: process.env.OPENAI_API_KEY!, port, portFallback: values.port === undefined, voice: values.voice, observation: values.observe, agentArgs, jevKey: process.env.TYPESAFE_API_KEY, tuning: tuningOverrides(), features: features(), store: !values['no-store'],
+  try { harness = await new Harness({ agent, root, runDir, cwd, sessionId, apiKey: process.env.OPENAI_API_KEY!, port, portFallback: values.port === undefined, voice: values.voice, observation: values.observe, agentArgs, jevKey: process.env.TYPESAFE_API_KEY, tuning: tuningOverrides('FDC_TUNING'), tuningDefaults: tuningOverrides('FDC_TUNING_DEFAULTS'), features: features(), store: !values['no-store'],
     // The page being presented, per folder: a restart picks it up again, however the agent session is resumed (keyed by
     // session too, "--resume" with the session picked in Claude's list lost it on Oct 21, and every page move went to
     // the agent until it showed the page again).

@@ -97,3 +97,14 @@ test('a change Jev made to the settings can be reverted: the setting goes back, 
   assert.equal(cues.cue({ type: 'tuning', id: 'a', by: 'Jev', changes: change.changes }), 'learned');
   assert.equal(cues.cue({ type: 'tuning', id: 'b', by: 'you (reverted)', changes: second.changes }), null, "the operator's own revert is not learned behavior");
 });
+
+test('wake duration starts at the local preference and accepts spoken changes while pinned settings stay fixed', async t => {
+  const { h } = await harness(t, { tuningDefaults: { wakeVoiceMs: 300, pauseMs: 0 }, tuning: { pauseMs: 500 } });
+  const { tunerQuestions, tuningFrom } = await import('../src/core/jev-tuner.ts');
+  assert.equal(h.tuning.wakeVoiceMs, 300);
+  assert.deepEqual(h.pinned, ['pauseMs']);
+  assert.ok(tunerQuestions(h.tuning, h.pinned).wakeVoiceMs.criteria.level_500);
+  const result = tuningFrom({ wakeVoiceMs: { choice: 'level_500' }, pauseMs: { choice: 'level_0' } }, h.tuning, h.pinned);
+  assert.deepEqual(result.changes, [{ name: 'wakeVoiceMs', from: 300, to: 500 }]);
+  assert.equal(result.tuning.pauseMs, 500);
+});

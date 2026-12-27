@@ -44,6 +44,8 @@ export interface HarnessOptions {
   jevKey?: string;
   /** Overrides of the low-level settings for how agent updates reach GPT Live (tuning.ts). */
   tuning?: Partial<Tuning>;
+  /** Initial values the operator can still change by voice. */
+  tuningDefaults?: Partial<Tuning>;
   /** Jev's optional features on (features.ts): orchestration, instructions (the learner), configuration (the tuner). */
   features?: Iterable<Feature>;
   /** The agent's own command-line arguments. */
@@ -76,6 +78,7 @@ export class Harness {
   /** Jev's optional features on (features.ts). */
   features: Features;
   /** Settings the operator set by hand (FDC_TUNING), which Jev leaves alone; the latest ask for settings (only its answer counts), and the one waiting. */
+  initialKeys: (keyof Tuning)[];
   pinned: (keyof Tuning)[] = []; tuneAsks = 0; tuneTimer?: NodeJS.Timeout;
   /** Every change to the settings in this run, newest last: when, by whom, from what to what (Developer mode lists them). */
   tuningHistory: { id?: string; at: number; by: string; changes: TuningChange[]; /** When the operator took it back (revertTuning). */ reverted?: number }[] = [];
@@ -133,7 +136,7 @@ export class Harness {
   /** The operator's voice notes on the timeline (notes.ts), and the chord that records one from anywhere (hotkey.ts, started by the launcher). */
   notes: VoiceNotes; noteHotkey?: NoteHotkey;
   statusTimer?: NodeJS.Timeout; agentLostTimer?: NodeJS.Timeout;
-  constructor({ agent, root, runDir, cwd, sessionId, apiKey, voice = 'marin', observation = agent.observationModes[0] ?? '', port = 0, portFallback = false, publicUrl, agentArgs = [], jevKey, tuning: overrides, features = DEFAULT_FEATURES, store = true, stageFile }: HarnessOptions) {
+  constructor({ agent, root, runDir, cwd, sessionId, apiKey, voice = 'marin', observation = agent.observationModes[0] ?? '', port = 0, portFallback = false, publicUrl, agentArgs = [], jevKey, tuning: overrides, tuningDefaults, features = DEFAULT_FEATURES, store = true, stageFile }: HarnessOptions) {
     this.agent = agent; this.root = root; this.runDir = runDir; this.cwd = cwd; this.sessionId = sessionId; this.apiKey = apiKey;
     this.voice = voice; this.observation = observation; this.port = port; this.portFallback = portFallback;
     fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
@@ -144,8 +147,11 @@ export class Harness {
     this.statusLog = new StatusLog({ runDir, clean: this.clean, timeline: this.timeline, pages: this.pages });
     this.log = this.statusLog.log; this.publish = this.statusLog.publish; this.fault = this.statusLog.fault;
     this.ledger = new UsageLedger(path.join(root, '.runs', 'budget.json'));
-    this.tuning = tuning(overrides); this.pinned = Object.keys(overrides ?? {}) as (keyof Tuning)[];
-    if (this.pinned.length) this.tuningHistory.push({ at: Date.now(), by: 'FDC_TUNING', changes: this.pinned.map(name => ({ name, from: DEFAULT_TUNING[name], to: this.tuning[name] })) });
+    const initial = tuning(tuningDefaults);
+    this.initialKeys = Object.keys(tuningDefaults ?? {}) as (keyof Tuning)[];
+    if (this.initialKeys.length) this.tuningHistory.push({ at: Date.now(), by: 'FDC_TUNING_DEFAULTS', changes: this.initialKeys.map(name => ({ name, from: DEFAULT_TUNING[name], to: initial[name] })) });
+    this.tuning = tuning(overrides, initial); this.pinned = Object.keys(overrides ?? {}) as (keyof Tuning)[];
+    if (this.pinned.length) this.tuningHistory.push({ at: Date.now(), by: 'FDC_TUNING', changes: this.pinned.map(name => ({ name, from: initial[name], to: this.tuning[name] })) });
     this.learned = new LearnedLog(path.join(root, '.runs', 'learned-instructions.jsonl'));
     this.features = new Set(features);
     this.jevTuning = Boolean(jevKey && this.features.has('configuration'));
@@ -320,7 +326,7 @@ export class Harness {
       goal: moment.goal ?? this.voiceSessions.goalLine(),
       instructions: this.voiceSessions.additionalInstructions.map(item => item.text), learn: (words && this.features.has('instructions')) || undefined,
       removable: words && this.features.has('instructions') ? this.voiceSessions.learnedInForce() : undefined,
-      tune: tune ? { earlier: this.learned.earlier(this.sessionId), current: this.tuning, pinned: this.pinned } : undefined, thresholds: { tangent: this.tuning.forkFrom, standby: this.tuning.standbyFrom } }, timeoutMs)
+      tune: tune ? { earlier: this.learned.earlier(this.sessionId), current: this.tuning, pinned: words ? this.pinned : [...this.pinned, ...this.initialKeys] } : undefined, thresholds: { tangent: this.tuning.forkFrom, standby: this.tuning.standbyFrom } }, timeoutMs)
       .then(reading => Object.assign(reading, ask ? { tuneAsk: ask } : {}));
   }
   /**
